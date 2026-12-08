@@ -70,8 +70,7 @@ function addMatchSubmenuNavigation(id){
  const body=$('#modalBody');if(!body)return;
  const controls=document.createElement('div');controls.className='actions';controls.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:12px';
  const manager=document.createElement('button');manager.type='button';manager.className='btn btn-ghost';manager.textContent='Kelola Pertandingan';manager.addEventListener('click',()=>{$('#modal').close();openMatchManager(id)});
- const back=document.createElement('button');back.type='button';back.className='btn btn-ghost';back.textContent='← Back';back.addEventListener('click',()=>{$('#modal').close();nav('schedule')});
- controls.append(manager,back);body.append(controls);hideMatchModalClose();
+ controls.append(manager);body.append(controls);hideMatchModalClose();
  const submit=$('#modalSubmit');if(submit)submit.textContent='Simpan';
 }
 function finishMatchSubmenuSave(id,message){
@@ -347,7 +346,6 @@ function openMatchManager(id){
  const dialog=$('#modal'),submit=$('#modalSubmit');
  if(submit)submit.style.display='none';
  hideMatchModalClose();
- const back=document.createElement('button');back.type='button';back.className='btn btn-ghost';back.textContent='← Back to Matchday';back.style.marginTop='12px';back.addEventListener('click',()=>{dialog.close();nav('schedule')});$('#modalBody').append(back);
  $('#manageEditScore').onclick=()=>{dialog.close();editScore(id)};
  $('#manageReschedule').onclick=()=>{dialog.close();rescheduleMatch(id)};
  $('#manageAdminDecision').onclick=()=>{dialog.close();setAdministrativeDecision(id)};
@@ -357,11 +355,12 @@ function openMatchManager(id){
 function rescheduleMatch(id){
  const m=db.matches.find(x=>x.id===id);if(!m)return;
  if(m.played||m.adminDecision){toast('Reset hasil atau keputusan administratif terlebih dahulu sebelum menjadwalkan ulang.');return}
- const deadlineInfo=m.rescheduleDeadlineDate?`<div class="notice">Batas waktu aktif: <b>${formatWIBDate(m.rescheduleDeadlineDate)} pukul 12.00 WIB</b> (1 hari sejak jadwal ulang disimpan).</div>`:'';
- modal('Jadwal Ulang Pertandingan',`${field('Tanggal pertandingan baru','rescheduleDate',m.date||'','date','required')}${field('Jam baru','rescheduleTime',m.time||'','time')}${field('Venue baru','rescheduleVenue',m.venue||'')}<div class="notice">Batas waktu bermain adalah <b>1 hari</b>, dihitung sejak jadwal ulang disimpan dan berakhir pukul <b>12.00 WIB</b>. Jika jadwal ulang diperbarui, hitungan 1 hari dimulai kembali.</div>${deadlineInfo}`,()=>{
+ const deadlineInfo=m.rescheduleDeadlineDate?`<div class="notice">Batas waktu aktif: <b>${formatWIBDate(m.rescheduleDeadlineDate)} pukul 12.00 WIB</b> (${m.rescheduleDays||1} hari sejak jadwal ulang disimpan).</div>`:'';
+ modal('Jadwal Ulang Pertandingan',`${field('Tanggal pertandingan baru','rescheduleDate',m.date||'','date','required')}${field('Jam baru','rescheduleTime',m.time||'','time')}${field('Venue baru','rescheduleVenue',m.venue||'')}${field('Durasi batas waktu bermain (hari)','rescheduleDays',m.rescheduleDays||1,'number','min="1" max="3650" step="1" required')}<div class="notice">Tentukan sendiri durasi batas waktu bermain dalam hari. Batas waktu berakhir pukul <b>12.00 WIB</b>. Jika jadwal ulang diperbarui, hitungan dimulai kembali.</div>${deadlineInfo}`,()=>{
   const date=formVal('rescheduleDate');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){toast('Isi tanggal pertandingan baru dengan benar.');return false}
-  const duration=1;
+  const duration=Number(formVal('rescheduleDays'));
+  if(!Number.isInteger(duration)||duration<1||duration>3650){toast('Durasi harus berupa bilangan bulat antara 1 sampai 3650 hari.');return false}
   const startDate=deadlineDateFromNow(0);
   if(!m.isPostponed){m.originalSchedule={date:m.date||'',time:m.time||'',venue:m.venue||''};}
   m.date=date;m.time=formVal('rescheduleTime');m.venue=formVal('rescheduleVenue');
@@ -385,11 +384,6 @@ function setAdministrativeDecision(id){
  if(t?.format==='knockout'||(t?.format==='hybrid'&&!m.group)){toast('Keputusan administratif A/B hanya tersedia untuk pertandingan Liga atau Fase Grup.');return}
  if(m.played&&!m.adminDecision){toast('Pertandingan sudah memiliki skor normal. Reset hasil terlebih dahulu sebelum memberi keputusan administratif.');return}
  const current=m.adminDecision||'';
- if(!current){
-  if(!m.rescheduleDeadlineDate){toast('Keputusan administratif hanya dapat diberikan setelah jadwal ulang dan batas waktu 1 hari ditetapkan.');return}
-  const deadlineAt=new Date(`${m.rescheduleDeadlineDate}T12:00:00+07:00`).getTime();
-  if(Date.now()<deadlineAt){toast(`Keputusan administratif tersedia setelah ${formatWIBDate(m.rescheduleDeadlineDate)} pukul 12.00 WIB.`);return}
- }
  const historyNote=m.adminDecisionHistory?.length?`<p class="hint">Riwayat perubahan keputusan: ${m.adminDecisionHistory.length} kali.</p>`:'';
  modal('Keputusan Administratif',`${selectField('Pilih keputusan','adminDecision',[['A','A — Tidak ada poin (kedua klub TM +1)'],['B','B — Seri 0–0 (TM +1, seri +1, poin +1)']],current||'A')}<div class="notice"><b>A:</b> Kedua klub mendapat +1 Total Main (TM), tanpa poin dan tanpa perubahan menang/seri/kalah maupun gol.<br><br><b>B:</b> Dianggap seri 0–0. Kedua klub mendapat +1 TM, +1 seri, dan +1 poin. Gol tetap 0.</div>${historyNote}`,()=>{
   const next=formVal('adminDecision');if(!['A','B'].includes(next)){toast('Pilih keputusan A atau B.');return false}
