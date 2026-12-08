@@ -1,5 +1,5 @@
 
-const CACHE_NAME = 'fcd-auto-update-merge-restore-v13';
+const CACHE_NAME = 'fcd-auto-update-merge-restore-v14';
 
 const CORE_ASSETS = [
   './',
