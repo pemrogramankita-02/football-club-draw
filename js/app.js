@@ -312,7 +312,8 @@ function openMatchManager(id){
  const a=db.clubs.find(c=>c.id===m.home),b=db.clubs.find(c=>c.id===m.away);
  const title=`${a?.name||'Klub A'} vs ${b?.name||'Klub B'}`;
  const adminLabel=m.adminDecision?`<p class="notice">Keputusan aktif: <b>${m.adminDecision==='A'?'A — tanpa poin, TM +1':'B — seri administratif 0–0, TM +1 dan masing-masing 1 poin'}</b></p>`:'';
- const body=`<p class="muted tiny">${esc(title)}</p>${adminLabel}<div class="grid"><button type="button" class="btn btn-ghost" id="manageEditScore">Input / Edit Skor</button><button type="button" class="btn btn-ghost" id="manageReschedule">Jadwal Ulang</button><button type="button" class="btn btn-ghost" id="manageAdminDecision">Keputusan Administratif</button><button type="button" class="btn btn-whatsapp" id="manageShareMatch">Bagikan Pertandingan via WhatsApp</button></div>`;
+ const rescheduleLabel=m.rescheduleDeadlineDate?`<p class="muted tiny">Batas waktu jadwal ulang: ${formatWIBDate(m.rescheduleDeadlineDate)} pukul 12.00 WIB (${m.rescheduleDays} hari)</p>`:'';
+ const body=`<p class="muted tiny">${esc(title)}</p>${adminLabel}${rescheduleLabel}<div class="grid"><button type="button" class="btn btn-ghost" id="manageEditScore">Input / Edit Skor</button><button type="button" class="btn btn-ghost" id="manageReschedule">Jadwal Ulang</button><button type="button" class="btn btn-ghost" id="manageAdminDecision">Keputusan Administratif</button><button type="button" class="btn btn-whatsapp" id="manageShareMatch">Bagikan Pertandingan via WhatsApp</button></div>`;
  modal('Kelola Pertandingan',body,()=>false,'Tutup');
  $('#modalSubmit').style.display='none';
  $('#manageEditScore').onclick=()=>{$('#modal').close();editScore(id)};
@@ -324,10 +325,16 @@ function openMatchManager(id){
 function rescheduleMatch(id){
  const m=db.matches.find(x=>x.id===id);if(!m)return;
  if(m.played||m.adminDecision){toast('Reset hasil atau keputusan administratif terlebih dahulu sebelum menjadwalkan ulang.');return}
- modal('Jadwal Ulang Pertandingan',`${field('Tanggal baru','rescheduleDate',m.date||'','date')}${field('Jam baru','rescheduleTime',m.time||'','time')}${field('Venue baru','rescheduleVenue',m.venue||'')}`,()=>{
-  const date=formVal('rescheduleDate');if(!date){toast('Tanggal pertandingan wajib diisi.');return false}
+ const days=m.rescheduleDays||3;
+ const deadlineInfo=m.rescheduleDeadlineDate?`<div class="notice">Batas waktu aktif: <b>${formatWIBDate(m.rescheduleDeadlineDate)} pukul 12.00 WIB</b> (${m.rescheduleDays} hari sejak jadwal ulang ditetapkan).</div>`:'';
+ modal('Jadwal Ulang Pertandingan',`${field('Tanggal pertandingan baru','rescheduleDate',m.date||'','date','required')}${field('Jam baru','rescheduleTime',m.time||'','time')}${field('Venue baru','rescheduleVenue',m.venue||'')}${field('Batas waktu bermain (hari)','rescheduleDays',days,'number','min="1" max="3650" step="1" required')}<div class="notice">Admin bebas menentukan jumlah hari. Batas waktu dihitung sejak jadwal ulang disimpan dan berakhir pukul <b>12.00 WIB</b>. Jika diperbarui, hitungan batas waktu dimulai kembali.</div>${deadlineInfo}`,()=>{
+  const date=formVal('rescheduleDate'),duration=Number(formVal('rescheduleDays'));
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isInteger(duration)||duration<1||duration>3650){toast('Isi tanggal pertandingan dan batas waktu 1–3650 hari dengan benar.');return false}
+  const startDate=deadlineDateFromNow(0);
   m.date=date;m.time=formVal('rescheduleTime');m.venue=formVal('rescheduleVenue');
-  save();render();toast('Jadwal pertandingan berhasil diperbarui.');
+  m.rescheduleDays=duration;m.rescheduleStartDate=startDate;m.rescheduleDeadlineDate=addCalendarDays(startDate,duration);
+  m.rescheduledAt=new Date().toISOString();
+  save();render();toast(`Jadwal ulang disimpan. Batas waktu bermain sampai ${formatWIBDate(m.rescheduleDeadlineDate)} pukul 12.00 WIB.`);
  });
 }
 function setAdministrativeDecision(id){
@@ -728,7 +735,32 @@ function animateLeague(){
  };
  next();
 }
-function shareMatch(id){let m=db.matches.find(x=>x.id===id);if(!m)return;let a=db.clubs.find(c=>c.id===m.home),b=db.clubs.find(c=>c.id===m.away),t=db.tournaments.find(x=>x.id===m.tournamentId);let result=m.adminDecision?`Keputusan Administratif: ${m.adminDecision}`:m.played?`Hasil: ${m.hs} - ${m.as}`:'Status: Belum dimainkan';let msg=`⚽ ${t?.name||'Jadwal Pertandingan'}\n${a?.name||'TBD'} vs ${b?.name||'TBD'}\nTanggal: ${fmtDate(m.date)}\nJam: ${m.time||'-'}\nVenue: ${m.venue||'-'}\n${m.group||m.round||''}\n${result}\n\nInformasi dari FOOTBALL CLUB DRAW`;let phone=(a?.phone||'').replace(/\D/g,'');let prefix=db.settings.waPrefix||'62';if(phone.startsWith('0'))phone=prefix+phone.slice(1);let url=phone?`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`:`https://wa.me/?text=${encodeURIComponent(msg)}`;window.open(url,'_blank','noopener')}
+function shareMatch(id){
+ const m=db.matches.find(x=>x.id===id);if(!m)return;
+ const a=db.clubs.find(c=>c.id===m.home),b=db.clubs.find(c=>c.id===m.away),t=db.tournaments.find(x=>x.id===m.tournamentId);
+ const stage=m.group||m.round||'';
+ const status=m.adminDecision?`KEPUTUSAN ADMINISTRATIF: ${m.adminDecision}`:m.played?`HASIL PERTANDINGAN: ${m.hs} - ${m.as}`:'STATUS: BELUM DIMAINKAN';
+ const lines=[
+  '⚽ JADWAL PERTANDINGAN',
+  (t?.name||'FOOTBALL CLUB DRAW').toUpperCase(),
+  '━━━━━━━━━━━━━━━━━━━━',
+  `PERTANDINGAN : ${a?.name||'TBD'} vs ${b?.name||'TBD'}`,
+  stage?`MATCHDAY/BABAK : ${stage}`:null,
+  `TANGGAL       : ${fmtDate(m.date)}`,
+  `WAKTU         : ${m.time||'-'}`,
+  `VENUE         : ${m.venue||'-'}`,
+  m.rescheduleDeadlineDate?`BATAS BERMAIN : ${formatWIBDate(m.rescheduleDeadlineDate)} pukul 12.00 WIB (${m.rescheduleDays} hari)`:null,
+  '━━━━━━━━━━━━━━━━━━━━',
+  status,
+  '',
+  'Mohon koordinasikan jadwal pertandingan dengan tim lawan.',
+  '',
+  'Informasi resmi dari FOOTBALL CLUB DRAW'
+ ].filter(x=>x!==null);
+ const msg=lines.join('\n');
+ // Selalu buka WhatsApp tanpa nomor tujuan agar admin memilih kontak sendiri.
+ window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`,'_blank','noopener,noreferrer');
+}
 
 async function encodeCanvasVideo(canvas, paintFrames, filename, secondsPerFrame=1.5){
  const wait=ms=>new Promise(r=>setTimeout(r,ms));
