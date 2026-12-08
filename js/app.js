@@ -149,7 +149,7 @@ function tableStandings(group){
   a.yellow+=Number(m.homeYellow||0);a.red+=Number(m.homeRed||0);b.yellow+=Number(m.awayYellow||0);b.red+=Number(m.awayRed||0);
  }
  const h2h=(a,b)=>{const direct=matches.filter(m=>m.adminDecision!=='A'&&[m.home,m.away].includes(a.club.id)&&[m.home,m.away].includes(b.club.id));let ap=0,bp=0,agd=0,bgd=0,agf=0,bgf=0;direct.forEach(m=>{const hs=Number(m.hs),as=Number(m.as);let ah=m.home===a.club.id?hs:as,bh=m.home===a.club.id?as:hs;agf+=ah;bgf+=bh;agd+=ah-bh;bgd+=bh-ah;if(ah>bh)ap+=3;else if(ah===bh){ap++;bp++}else bp+=3});return bp-ap||bgd-agd||bgf-agf};
- return teams.map(x=>({...x,gd:x.gf-x.ga})).sort((a,b)=>b.pts-a.pts||b.gf-a.gf||b.gd-a.gd||a.ga-b.ga||a.club.name.localeCompare(b.club.name));
+ return teams.map(x=>({...x,gd:x.gf-x.ga})).sort((a,b)=>b.pts-a.pts||b.gd-a.gd||b.gf-a.gf||b.w-a.w);
 }
 
 function clubGoalTotals(){const t=active();if(!t)return [];const rows=clubs().map(club=>({club,gf:0}));db.matches.filter(m=>m.tournamentId===t.id&&m.played&&m.home&&m.away&&Number.isFinite(Number(m.hs))&&Number.isFinite(Number(m.as))).forEach(m=>{const h=rows.find(x=>x.club.id===m.home),a=rows.find(x=>x.club.id===m.away);if(h)h.gf+=Number(m.hs);if(a)a.gf+=Number(m.as)});return rows.sort((a,b)=>b.gf-a.gf||a.club.name.localeCompare(b.club.name))}
@@ -191,7 +191,7 @@ function leagueStandingsPage(){
  // Hitung semua hasil sah pada turnamen Liga, tanpa bergantung pada teks label Pekan/Matchday.
  let matches=db.matches.filter(m=>m.tournamentId===t.id&&m.played&&m.home&&m.away&&(m.adminDecision==='A'||m.adminDecision==='B'||(m.hs!==null&&m.hs!==undefined&&m.hs!==''&&m.as!==null&&m.as!==undefined&&m.as!==''&&Number.isInteger(Number(m.hs))&&Number.isInteger(Number(m.as))&&Number(m.hs)>=0&&Number(m.as)>=0)));
  matches.forEach(m=>applyMatchToRows(teams,m));
- teams=teams.map(x=>({...x,gd:x.gf-x.ga})).sort((a,b)=>b.pts-a.pts||b.gf-a.gf||b.gd-a.gd||a.ga-b.ga||a.club.name.localeCompare(b.club.name));
+ teams=teams.map(x=>({...x,gd:x.gf-x.ga})).sort((a,b)=>b.pts-a.pts||b.gd-a.gd||b.gf-a.gf||b.w-a.w);
  return `<div class="section-head"><div><h2>Klasemen Liga</h2><p>${esc(t.name)} • Menang 3 poin, seri 1 poin.</p></div><div class="actions"><button class="btn btn-gold" data-action="shareActualStandings">Bagikan Klasemen • SUPER HD+</button><button class="btn btn-ghost" data-go="schedule">Lihat Jadwal</button></div></div><div class="panel table-wrap"><table><thead><tr><th>#</th><th>Klub</th><th>MP</th><th>M</th><th>S</th><th>K</th><th>GM</th><th>GK</th><th>SG</th><th>PTS</th></tr></thead><tbody>${teams.map((x,i)=>`<tr><td>${i+1}</td><td><b>${esc(x.club.name)}</b></td><td>${x.mp}</td><td>${x.w}</td><td>${x.d}</td><td>${x.l}</td><td>${x.gf}</td><td>${x.ga}</td><td>${x.gd}</td><td><b>${x.pts}</b></td></tr>`).join('')}</tbody></table></div>${topScoringClubPanel()}`
 }
 function knockoutPage(){let t=active(),d=getDraw();if(t?.format==='league')return `<div class="empty"><b>Mode Liga tidak menggunakan babak knockout</b>Juara ditentukan dari klasemen akhir liga.</div>`;if(!d&&t?.format!=='knockout')return `<div class="empty"><b>Belum ada hasil undian</b>Undi klub terlebih dahulu.</div>`;let ko=db.matches.filter(m=>m.tournamentId===t.id&&!m.group&&m.round).sort((a,b)=>(a.roundIndex??0)-(b.roundIndex??0)||a.matchNo-b.matchNo);let rounds=[...new Set(ko.map(m=>m.round))].sort((a,b)=>{let x=ko.find(m=>m.round===a)?.roundIndex??0,y=ko.find(m=>m.round===b)?.roundIndex??0;return x-y});return `<div class="section-head"><div><h2>Knockout Stage</h2><p>Bagan bertingkat. Pemenang otomatis mengisi slot babak berikutnya; geser bagan ke samping pada layar HP.</p></div><div class="actions"><button class="btn btn-gold" data-action="generateKO">⚔ Buat Bagan Knockout</button></div></div>${rounds.length?`<div class="bracket-flow">${rounds.map(r=>`<section class="bracket-round"><h3>${esc(r)}</h3><div class="actions"><button class="btn btn-ghost btn-sm" data-action="shareKOSchedule" data-round="${ko.find(m=>m.round===r)?.roundIndex??0}">Bagikan Jadwal</button><button class="btn btn-gold btn-sm" data-action="shareKORound" data-round="${ko.find(m=>m.round===r)?.roundIndex??0}">Bagikan Hasil + Bracket</button></div>${ko.filter(m=>m.round===r).map(m=>matchCard(m)).join('')}</section>`).join('')}</div>`:`<div class="empty"><b>Bagan belum dibuat</b>Setelah pertandingan grup selesai, buat bagan untuk mengisi slot tim lolos.</div>`}`}
@@ -557,7 +557,7 @@ async function shareImageSet(files,title,message){
 function currentLeagueTable(){
  const t=active();if(!t)return [];let teams=t.clubIds.map(id=>db.clubs.find(c=>c.id===id)).filter(Boolean).map(club=>({club,mp:0,w:0,d:0,l:0,gf:0,ga:0,pts:0}));
  db.matches.filter(m=>m.tournamentId===t.id&&m.round?.startsWith('Pekan')&&m.played).forEach(m=>applyMatchToRows(teams,m));
- return teams.map(x=>({...x,gd:x.gf-x.ga})).sort((a,b)=>b.pts-a.pts||b.gf-a.gf||b.gd-a.gd||a.ga-b.ga||a.club.name.localeCompare(b.club.name));
+ return teams.map(x=>({...x,gd:x.gf-x.ga})).sort((a,b)=>b.pts-a.pts||b.gd-a.gd||b.gf-a.gf||b.w-a.w);
 }
 function buildStandingsAtRound(clubs,matches,round,groupName=''){
  const rows=clubs.map(club=>({club,mp:0,w:0,d:0,l:0,gf:0,ga:0,pts:0}));
@@ -565,7 +565,7 @@ function buildStandingsAtRound(clubs,matches,round,groupName=''){
   if(m.adminDecision!=='A'&&m.adminDecision!=='B'&&(!Number.isFinite(Number(m.hs))||!Number.isFinite(Number(m.as))))return;
   applyMatchToRows(rows,m);
  });
- return rows.map(x=>({...x,gd:x.gf-x.ga})).sort((a,b)=>b.pts-a.pts||b.gf-a.gf||b.gd-a.gd||a.ga-b.ga||a.club.name.localeCompare(b.club.name));
+ return rows.map(x=>({...x,gd:x.gf-x.ga})).sort((a,b)=>b.pts-a.pts||b.gd-a.gd||b.gf-a.gf||b.w-a.w);
 }
 function initialsForClub(club){return String(club?.name||'FC').trim().split(/\s+/).filter(Boolean).slice(0,3).map(z=>z[0]).join('').toUpperCase()||'FC'}
 async function preloadPosterLogos(clubs){return Promise.resolve()}
